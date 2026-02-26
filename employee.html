@@ -1,0 +1,343 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>员工端 - 考勤与工资查询</title>
+    <link rel="stylesheet" href="css/style.css">
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>👤</text></svg>">
+</head>
+<body class="employee-page">
+    <!-- Toast 容器 -->
+    <div class="toast-container" id="toast-container"></div>
+
+    <!-- 登录页面 -->
+    <div id="login-page" class="login-page">
+        <div class="login-card">
+            <div class="login-title">
+                <h2>👤 员工登录</h2>
+                <p>请输入您的登录码</p>
+            </div>
+            <form id="login-form" onsubmit="handleLogin(event)">
+                <div class="form-group">
+                    <label class="form-label">登录码</label>
+                    <input type="text" class="form-control" id="login-code" 
+                           placeholder="请输入6位登录码" 
+                           maxlength="6" 
+                           style="text-transform: uppercase; text-align: center; font-size: 1.5rem; letter-spacing: 0.5rem;"
+                           required>
+                </div>
+                <button type="submit" class="btn btn-primary" style="width: 100%; padding: 12px; font-size: 16px;">
+                    登 录
+                </button>
+            </form>
+            <p style="text-align: center; margin-top: 16px; color: var(--gray-500); font-size: 13px;">
+                登录码由管理员提供，如未获取请联系管理员
+            </p>
+        </div>
+    </div>
+
+    <!-- 主页面 -->
+    <div id="main-page" style="display: none;">
+        <div class="employee-container">
+            <!-- 员工信息卡片 -->
+            <div class="employee-card">
+                <div class="employee-header">
+                    <div class="employee-avatar" id="employee-avatar">👤</div>
+                    <h2 class="employee-name" id="employee-name">-</h2>
+                    <p style="color: var(--gray-500);" id="employee-project">-</p>
+                </div>
+                <div class="employee-info">
+                    <div class="info-item">
+                        <div class="info-value" id="employee-daily-wage">-</div>
+                        <div class="info-label">日薪(元)</div>
+                    </div>
+                    <div class="info-item">
+                        <div class="info-value" id="employee-phone">-</div>
+                        <div class="info-label">联系电话</div>
+                    </div>
+                </div>
+                <button class="btn btn-outline" style="width: 100%; margin-top: 16px;" onclick="logout()">
+                    退出登录
+                </button>
+            </div>
+
+            <!-- 月份选择 -->
+            <div class="employee-card">
+                <div style="display: flex; justify-content: space-between; align-items: center;">
+                    <h3>📊 考勤与工资</h3>
+                    <input type="month" id="employee-month" onchange="loadEmployeeData()" 
+                           style="padding: 8px; border: 1px solid var(--gray-300); border-radius: 6px;">
+                </div>
+            </div>
+
+            <!-- 本月统计 -->
+            <div class="employee-card">
+                <h3 style="margin-bottom: 16px;">📈 本月统计</h3>
+                <div class="employee-info">
+                    <div class="info-item">
+                        <div class="info-value" id="stat-work-days">0</div>
+                        <div class="info-label">工天</div>
+                    </div>
+                    <div class="info-item">
+                        <div class="info-value" id="stat-total-hours">0</div>
+                        <div class="info-label">工作时长</div>
+                    </div>
+                    <div class="info-item">
+                        <div class="info-value" id="stat-total-salary">0</div>
+                        <div class="info-label">总工资</div>
+                    </div>
+                    <div class="info-item">
+                        <div class="info-value" id="stat-total-paid">0</div>
+                        <div class="info-label">已支付</div>
+                    </div>
+                </div>
+                <div style="background: var(--gray-50); padding: 16px; border-radius: 8px; margin-top: 16px;">
+                    <div style="display: flex; justify-content: space-between; align-items: center;">
+                        <span style="color: var(--gray-600);">待支付工资</span>
+                        <span style="font-size: 1.5rem; font-weight: bold; color: var(--primary);" id="stat-remaining">¥0</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 考勤明细 -->
+            <div class="employee-card">
+                <h3 style="margin-bottom: 16px;">📋 考勤明细</h3>
+                <div id="attendance-list" style="max-height: 300px; overflow-y: auto;">
+                    <!-- 动态生成 -->
+                </div>
+            </div>
+
+            <!-- 开支明细 -->
+            <div class="employee-card">
+                <h3 style="margin-bottom: 16px;">💰 开支明细</h3>
+                <div id="payment-list" style="max-height: 300px; overflow-y: auto;">
+                    <!-- 动态生成 -->
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // API 基础路径
+        const API_BASE = 'api';
+        
+        // Token 存储
+        let token = localStorage.getItem('employee_token');
+        
+        // 页面加载
+        document.addEventListener('DOMContentLoaded', function() {
+            // 设置默认月份
+            document.getElementById('employee-month').value = new Date().toISOString().slice(0, 7);
+            
+            // 检查登录状态
+            if (token) {
+                verifyLogin();
+            }
+        });
+        
+        // API 请求
+        async function api(endpoint, options = {}) {
+            const url = `${API_BASE}/${endpoint}`;
+            const config = {
+                headers: {
+                    'Content-Type': 'application/json',
+                    ...options.headers
+                },
+                ...options
+            };
+            
+            if (token) {
+                config.headers['Authorization'] = `Bearer ${token}`;
+            }
+            
+            if (options.body && typeof options.body === 'object') {
+                config.body = JSON.stringify(options.body);
+            }
+            
+            try {
+                const response = await fetch(url, config);
+                const data = await response.json();
+                
+                if (!response.ok) {
+                    if (response.status === 401) {
+                        // 登录过期，清除 token
+                        localStorage.removeItem('employee_token');
+                        token = null;
+                        showLoginPage();
+                    }
+                    throw new Error(data.error || '请求失败');
+                }
+                
+                return data;
+            } catch (error) {
+                throw error;
+            }
+        }
+        
+        // 登录处理
+        async function handleLogin(e) {
+            e.preventDefault();
+            
+            const loginCode = document.getElementById('login-code').value.trim().toUpperCase();
+            if (!loginCode) {
+                showToast('请输入登录码', 'error');
+                return;
+            }
+            
+            try {
+                const result = await api('auth.php', {
+                    method: 'POST',
+                    body: {
+                        action: 'login',
+                        login_code: loginCode
+                    }
+                });
+                
+                token = result.data.token;
+                localStorage.setItem('employee_token', token);
+                
+                showToast('登录成功');
+                showMainPage(result.data.employee);
+                
+            } catch (error) {
+                showToast(error.message, 'error');
+            }
+        }
+        
+        // 验证登录
+        async function verifyLogin() {
+            try {
+                const result = await api('auth.php?action=me');
+                showMainPage(result.data);
+            } catch (error) {
+                showLoginPage();
+            }
+        }
+        
+        // 显示登录页
+        function showLoginPage() {
+            document.getElementById('login-page').style.display = 'flex';
+            document.getElementById('main-page').style.display = 'none';
+        }
+        
+        // 显示主页面
+        function showMainPage(employee) {
+            document.getElementById('login-page').style.display = 'none';
+            document.getElementById('main-page').style.display = 'block';
+            
+            // 显示员工信息
+            document.getElementById('employee-name').textContent = employee.name;
+            document.getElementById('employee-project').textContent = employee.project_name || '未分配项目';
+            document.getElementById('employee-daily-wage').textContent = employee.daily_wage || '0';
+            document.getElementById('employee-phone').textContent = employee.phone || '-';
+            
+            // 加载数据
+            loadEmployeeData();
+        }
+        
+        // 加载员工数据
+        async function loadEmployeeData() {
+            const month = document.getElementById('employee-month').value;
+            
+            try {
+                // 获取考勤数据
+                const attResult = await api(`attendance.php?employee_id=${getCurrentEmployeeId()}&month=${month}`);
+                const attendanceData = attResult.data;
+                
+                // 获取工资数据
+                const salaryResult = await api(`salary.php?employee_id=${getCurrentEmployeeId()}&month=${month}`);
+                const salaryData = salaryResult.data.list[0] || {};
+                
+                // 更新统计
+                document.getElementById('stat-work-days').textContent = salaryData.work_days?.toFixed(1) || '0';
+                document.getElementById('stat-total-hours').textContent = (salaryData.total_hours || 0) + 'h';
+                document.getElementById('stat-total-salary').textContent = '¥' + (salaryData.total_salary?.toFixed(0) || '0');
+                document.getElementById('stat-total-paid').textContent = '¥' + (salaryData.total_paid?.toFixed(0) || '0');
+                document.getElementById('stat-remaining').textContent = '¥' + (salaryData.remaining_salary?.toFixed(0) || '0');
+                
+                // 考勤明细
+                const attList = document.getElementById('attendance-list');
+                if (attendanceData.records && attendanceData.records.length > 0) {
+                    attList.innerHTML = attendanceData.records.map(r => `
+                        <div style="display: flex; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid var(--gray-100);">
+                            <span>${r.date}</span>
+                            <span><strong>${r.score}</strong> 分 (${r.work_hours}h)</span>
+                        </div>
+                    `).join('');
+                } else {
+                    attList.innerHTML = '<p style="text-align: center; color: var(--gray-500); padding: 20px;">暂无考勤记录</p>';
+                }
+                
+                // 开支明细
+                const payResult = await api(`payments.php?employee_id=${getCurrentEmployeeId()}&month=${month}`);
+                const payList = document.getElementById('payment-list');
+                
+                if (payResult.data && payResult.data.length > 0) {
+                    payList.innerHTML = payResult.data.map(p => `
+                        <div style="display: flex; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid var(--gray-100);">
+                            <span>${p.date}</span>
+                            <span><strong style="color: var(--danger);">-¥${p.amount}</strong> (${getPaymentTypeLabel(p.payment_type)})</span>
+                        </div>
+                    `).join('');
+                } else {
+                    payList.innerHTML = '<p style="text-align: center; color: var(--gray-500); padding: 20px;">暂无开支记录</p>';
+                }
+                
+            } catch (error) {
+                showToast('加载数据失败: ' + error.message, 'error');
+            }
+        }
+        
+        // 获取当前员工ID
+        function getCurrentEmployeeId() {
+            // 从 token 中解析
+            try {
+                const payload = JSON.parse(atob(token.split('.')[1]));
+                return payload.employee_id;
+            } catch {
+                return null;
+            }
+        }
+        
+        // 支付类型标签
+        function getPaymentTypeLabel(type) {
+            const types = {
+                'cash': '现金',
+                'bank': '银行',
+                'other': '其他'
+            };
+            return types[type] || type;
+        }
+        
+        // 退出登录
+        function logout() {
+            localStorage.removeItem('employee_token');
+            token = null;
+            showLoginPage();
+            showToast('已退出登录');
+        }
+        
+        // Toast 提示
+        function showToast(message, type = 'success') {
+            const container = document.getElementById('toast-container');
+            const toast = document.createElement('div');
+            toast.className = `toast ${type}`;
+            toast.innerHTML = `
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    ${type === 'success' 
+                        ? '<path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path><polyline points="22 4 12 14.01 9 11.01"></polyline>'
+                        : '<circle cx="12" cy="12" r="10"></circle><line x1="15" y1="9" x2="9" y2="15"></line><line x1="9" y1="9" x2="15" y2="15"></line>'
+                    }
+                </svg>
+                <span>${message}</span>
+            `;
+            container.appendChild(toast);
+            
+            setTimeout(() => {
+                toast.remove();
+            }, 3000);
+        }
+    </script>
+</body>
+</html>
